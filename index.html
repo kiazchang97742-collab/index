@@ -3,130 +3,144 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Công cụ Tách Khớp In 3D</title>
+  <title>3D Mesh Splitter Pro - Tách Màu & Khớp Nối In 3D</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Dùng thư viện Three.js từ Cloudflare CDN (ổn định nhất tại VN) -->
+  <!-- Thư viện Three.js + Loaders + JSZip từ Cloudflare CDN siêu ổn định -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/3MFLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <style>
-    body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #1e293b; }
+    body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0f172a; color: #e2e8f0; }
     #canvas-container { width: 100vw; height: 100vh; display: block; }
-    input[type=range] { accent-color: #16a34a; }
+    input[type=range] { accent-color: #38bdf8; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #1e293b; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
   </style>
 </head>
-<body class="text-slate-800">
+<body>
 
   <div id="canvas-container"></div>
 
-  <!-- Thanh tiêu đề trên cùng -->
-  <div class="fixed top-3 left-3 z-10 flex items-center gap-3 bg-white/95 backdrop-blur px-4 py-2.5 rounded-xl shadow-lg border border-slate-200">
-    <div class="w-8 h-8 rounded-lg bg-green-600 text-white flex items-center justify-center font-bold text-lg">3D</div>
+  <!-- Thanh công cụ trên cùng (Dark UI giống 3D Mesh Splitter) -->
+  <div class="fixed top-3 left-3 z-10 flex items-center gap-3 bg-slate-900/95 backdrop-blur px-4 py-2.5 rounded-xl shadow-2xl border border-slate-700">
+    <div class="w-8 h-8 rounded-lg bg-sky-500 text-slate-950 flex items-center justify-center font-black text-base">3D</div>
     <div>
-      <h1 class="font-bold text-sm text-slate-900 leading-tight">TÁCH KHỚP & CHỐT IN 3D</h1>
-      <p class="text-[11px] text-slate-500">Bàn in 256×256 mm (Bambu / Snapmaker U1)</p>
+      <h1 class="font-bold text-sm text-white leading-tight">3D MESH SPLITTER PRO</h1>
+      <p class="text-[11px] text-slate-400">Hỗ trợ .3MF, .OBJ, .GLB, .STL — Xuất file miễn phí</p>
     </div>
-    <label class="ml-3 cursor-pointer bg-slate-900 hover:bg-slate-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition">
-      📂 Mở file .STL
-      <input type="file" id="stl-input" accept=".stl" class="hidden" />
+    <label class="ml-2 cursor-pointer bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold px-3.5 py-2 rounded-lg transition shadow">
+      📂 Mở Tệp (.3mf / .obj / .glb / .stl)
+      <input type="file" id="model-input" accept=".stl,.obj,.glb,.gltf,.3mf" class="hidden" />
     </label>
   </div>
 
-  <!-- Thông báo trạng thái -->
-  <div id="status-banner" class="fixed top-3 left-1/2 -translate-x-1/2 z-10 bg-amber-50 border border-amber-300 text-amber-900 px-4 py-2 rounded-xl shadow text-xs font-medium flex items-center gap-2 max-w-md text-center">
-    <span>⏳ Đang tải thư viện 3D...</span>
+  <!-- Thanh trạng thái ở giữa -->
+  <div id="status-banner" class="fixed top-3 left-1/2 -translate-x-1/2 z-10 bg-slate-900/95 border border-slate-600 text-sky-300 px-4 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 max-w-lg text-center">
+    <span>⏳ Đang khởi tạo không gian 3D...</span>
   </div>
 
-  <!-- Bảng điều khiển bên phải -->
-  <div class="fixed top-3 right-3 bottom-3 w-80 z-10 bg-white/95 backdrop-blur rounded-2xl shadow-xl border border-slate-200 p-4 flex flex-col justify-between overflow-y-auto">
-    <div class="space-y-3.5">
-      <div class="flex items-center justify-between border-b pb-2">
-        <span class="font-bold text-sm text-slate-800 flex items-center gap-1.5">
-          <span class="w-5 h-5 rounded-full bg-green-600 text-white text-xs flex items-center justify-center">1</span>
-          THÔNG SỐ CẮT KHỚP
-        </span>
-        <button id="btn-reset" class="text-xs text-slate-500 hover:text-red-600 underline">Khôi phục gốc</button>
-      </div>
-
-      <!-- Chỉnh hướng & Kích thước mô hình -->
-      <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-2">
-        <div class="text-xs font-semibold text-slate-700">Chỉnh hướng & Cỡ mô hình</div>
+  <!-- Cột công cụ bên trái: Tách thông minh & Cắt khớp -->
+  <div class="fixed top-20 left-3 bottom-3 w-72 z-10 bg-slate-900/95 backdrop-blur rounded-2xl shadow-2xl border border-slate-700/80 p-3.5 flex flex-col justify-between overflow-y-auto">
+    <div class="space-y-3">
+      <!-- Xoay & Kích thước -->
+      <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 space-y-2">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">1. Hướng & Kích thước bàn in</div>
         <div class="grid grid-cols-3 gap-1.5">
-          <button id="btn-rot-x" class="bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-semibold py-1.5 rounded-lg">🔄 Dựng X (-90°)</button>
-          <button id="btn-rot-y" class="bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-semibold py-1.5 rounded-lg">🔄 Xoay Y (90°)</button>
-          <button id="btn-fit-bed" class="bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-semibold py-1.5 rounded-lg">📏 Vừa bàn in</button>
+          <button id="btn-rot-x" class="bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-semibold py-1.5 rounded-lg">🔄 Dựng X</button>
+          <button id="btn-rot-y" class="bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-semibold py-1.5 rounded-lg">🔄 Xoay Y</button>
+          <button id="btn-fit-bed" class="bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-semibold py-1.5 rounded-lg">📏 Vừa 150mm</button>
         </div>
+        <div id="dim-info" class="text-[11px] text-sky-400 font-mono text-center bg-slate-950/60 py-1 rounded">Kích thước: -- × -- × -- mm</div>
       </div>
 
-      <!-- Vị trí mặt phẳng cắt -->
-      <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-1.5">
-        <div class="flex justify-between text-xs font-semibold">
-          <span>Vị trí mặt cắt (Trục đứng)</span>
-          <span id="val-cut" class="text-green-700 font-mono">50 %</span>
-        </div>
-        <input type="range" id="slider-cut" min="5" max="95" value="50" class="w-full cursor-pointer" />
-      </div>
-
-      <!-- Loại chốt nối -->
-      <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-2">
-        <label class="block text-xs font-semibold">Kiểu chốt khớp nối</label>
-        <select id="select-joint" class="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-medium">
-          <option value="peg">Chốt cắm tròn (Xoay được)</option>
-          <option value="hex">Chốt lục giác (Chống xoay)</option>
-          <option value="none">Cắt phẳng không chốt (Dán keo)</option>
-        </select>
-
-        <div>
-          <div class="flex justify-between text-xs font-semibold">
-            <span>Đường kính chốt</span>
-            <span id="val-pin-dia" class="text-green-700 font-mono">8.0 mm</span>
-          </div>
-          <input type="range" id="slider-pin-dia" min="2" max="25" step="0.5" value="8" class="w-full cursor-pointer" />
-        </div>
-
-        <div>
-          <div class="flex justify-between text-xs font-semibold">
-            <span>Chiều dài chốt cắm</span>
-            <span id="val-pin-len" class="text-green-700 font-mono">8.0 mm</span>
-          </div>
-          <input type="range" id="slider-pin-len" min="2" max="25" step="0.5" value="8" class="w-full cursor-pointer" />
-        </div>
-
-        <div>
-          <div class="flex justify-between text-xs font-semibold">
-            <span>Khe hở hốc khớp</span>
-            <span id="val-tolerance" class="text-green-700 font-mono">0.15 mm</span>
-          </div>
-          <input type="range" id="slider-tolerance" min="0.05" max="0.50" step="0.05" value="0.15" class="w-full cursor-pointer" />
-        </div>
-      </div>
-
-      <!-- Thao tác xử lý -->
-      <div class="space-y-2">
-        <button id="btn-split" class="w-full bg-green-600 hover:bg-green-700 active:scale-[0.99] text-white font-bold text-sm py-2.5 rounded-xl shadow-md transition flex items-center justify-center gap-2">
-          ✂️ TÁCH BỘ PHẬN & TẠO CHỐT
+      <!-- Tách bộ phận thông minh -->
+      <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 space-y-2">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-sky-400">2. Tách Thông Minh (Smart Split)</div>
+        <button id="btn-split-color" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs py-2.5 rounded-lg shadow transition flex items-center justify-center gap-1.5">
+          🎨 Tách theo Màu / Vật liệu
         </button>
+        <button id="btn-split-shells" class="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs py-2.5 rounded-lg shadow transition flex items-center justify-center gap-1.5">
+          🧩 Tách các Khối rời (Parts)
+        </button>
+        <button id="btn-explode" class="w-full bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold text-[11px] py-1.5 rounded-lg transition">
+          💥 Bung rời / Thu gọn các phần
+        </button>
+      </div>
 
-        <button id="btn-arrange" disabled class="w-full bg-blue-600 disabled:bg-slate-300 hover:bg-blue-700 text-white font-semibold text-xs py-2 rounded-xl transition">
-          📐 Úp mặt cắt xuống bàn in (Sẵn sàng in)
+      <!-- Cắt ngang tạo chốt nối -->
+      <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">3. Cắt Mặt Phẳng & Chốt</span>
+          <label class="flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer">
+            <input type="checkbox" id="chk-show-plane" checked /> Hiện mặt cắt
+          </label>
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px]">
+            <span class="text-slate-300">Độ cao mặt cắt</span>
+            <span id="val-cut" class="text-amber-400 font-mono font-bold">50 %</span>
+          </div>
+          <input type="range" id="slider-cut" min="5" max="95" value="50" class="w-full cursor-pointer" />
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <select id="select-joint" class="text-[11px] bg-slate-900 border border-slate-600 text-white rounded-lg px-2 py-1.5">
+            <option value="peg">Chốt tròn</option>
+            <option value="hex">Chốt lục giác</option>
+            <option value="none">Không chốt</option>
+          </select>
+          <div class="flex items-center bg-slate-900 border border-slate-600 rounded-lg px-2 text-[11px]">
+            <span class="text-slate-400 mr-1">Hở:</span>
+            <input type="number" id="input-tol" value="0.15" step="0.05" min="0.05" max="0.5" class="w-full bg-transparent text-amber-400 font-mono focus:outline-none" />
+          </div>
+        </div>
+        <button id="btn-plane-cut" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs py-2 rounded-lg transition">
+          ✂️ Cắt đôi theo mặt phẳng
         </button>
       </div>
     </div>
 
-    <!-- Khu vực xuất file -->
-    <div class="border-t pt-2.5 space-y-2 mt-3">
-      <div class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-        <span class="w-5 h-5 rounded-full bg-slate-800 text-white text-xs flex items-center justify-center">2</span>
-        XUẤT FILE IN BAMBU / ORCA
+    <button id="btn-reset" class="w-full mt-2 bg-slate-800 hover:bg-red-900/60 border border-slate-600 text-slate-300 text-xs py-2 rounded-xl transition">
+      ↺ Khôi phục mô hình gốc
+    </button>
+  </div>
+
+  <!-- Cột bên phải: Quản lý đối tượng & Xuất file miễn phí -->
+  <div class="fixed top-20 right-3 bottom-3 w-80 z-10 bg-slate-900/95 backdrop-blur rounded-2xl shadow-2xl border border-slate-700/80 p-3.5 flex flex-col justify-between">
+    <div class="flex flex-col h-full overflow-hidden">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2">
+        <span class="font-bold text-xs uppercase tracking-wider text-white">
+          QUẢN LÝ ĐỐI TƯỢNG (<span id="part-count" class="text-sky-400">0</span>)
+        </span>
+        <div class="flex gap-1">
+          <button id="btn-show-all" class="text-[11px] bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded text-slate-300">Hiện tất cả</button>
+          <button id="btn-merge-selected" class="text-[11px] bg-sky-900/70 hover:bg-sky-800 px-2 py-1 rounded text-sky-300">Gộp đã chọn</button>
+        </div>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <button id="btn-export-all" disabled class="bg-slate-900 disabled:bg-slate-300 hover:bg-slate-800 text-white text-xs font-semibold py-2 px-2 rounded-xl transition">
-          ⬇️ Tải cả 2 mảnh
+
+      <!-- Danh sách các bộ phận đã tách -->
+      <div id="parts-list" class="flex-1 overflow-y-auto space-y-1.5 pr-1">
+        <div class="text-xs text-slate-500 text-center py-8">Chưa có bộ phận tách rời</div>
+      </div>
+
+      <!-- Khu vực xuất file miễn phí -->
+      <div class="border-t border-slate-700 pt-3 mt-2 space-y-2">
+        <button id="btn-arrange-bed" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs py-2 rounded-xl transition">
+          📐 Xếp dàn tất cả lên bàn in (Z=0)
         </button>
-        <button id="btn-export-parts" disabled class="bg-emerald-700 disabled:bg-slate-300 hover:bg-emerald-800 text-white text-xs font-semibold py-2 px-2 rounded-xl transition">
-          📦 Tải rời từng phần
-        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-export-zip" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-2.5 px-2 rounded-xl shadow transition">
+            📦 Tải ZIP từng file
+          </button>
+          <button id="btn-export-single" class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold py-2.5 px-2 rounded-xl transition">
+            ⬇️ Tải gộp 1 file STL
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -135,434 +149,162 @@
     function setStatus(msg, type = 'info') {
       const banner = document.getElementById('status-banner');
       banner.innerHTML = msg;
-      banner.className = `fixed top-3 left-1/2 -translate-x-1/2 z-10 px-4 py-2 rounded-xl shadow text-xs font-medium flex items-center gap-2 max-w-lg text-center border ${
-        type === 'success' ? 'bg-green-50 border-green-300 text-green-900' :
-        type === 'error' ? 'bg-red-50 border-red-300 text-red-900' :
-        type === 'loading' ? 'bg-blue-50 border-blue-300 text-blue-900' :
-        'bg-amber-50 border-amber-300 text-amber-900'
+      banner.className = `fixed top-3 left-1/2 -translate-x-1/2 z-10 px-4 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 max-w-lg text-center border ${
+        type === 'success' ? 'bg-emerald-950/95 border-emerald-500 text-emerald-300' :
+        type === 'error' ? 'bg-red-950/95 border-red-500 text-red-300' :
+        type === 'loading' ? 'bg-sky-950/95 border-sky-500 text-sky-300' :
+        'bg-slate-900/95 border-slate-600 text-amber-300'
       }`;
     }
 
     window.addEventListener('error', function(e) {
-      setStatus('❌ Lỗi hệ thống: ' + e.message, 'error');
+      setStatus('❌ Lỗi: ' + e.message, 'error');
     });
 
     window.addEventListener('DOMContentLoaded', function() {
       if (typeof THREE === 'undefined') {
-        setStatus('❌ Không tải được thư viện Three.js. Hãy kiểm tra lại kết nối mạng!', 'error');
+        setStatus('❌ Không tải được thư viện 3D. Kiểm tra lại mạng Internet!', 'error');
         return;
       }
 
-      try {
-        const container = document.getElementById('canvas-container');
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x1e293b);
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
 
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 4000);
-        camera.position.set(160, 140, 180);
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 5000);
+      camera.position.set(160, 140, 180);
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(window.devicePixelRatio || 1);
-        container.appendChild(renderer.domElement);
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(window.devicePixelRatio || 1);
+      container.appendChild(renderer.domElement);
 
-        const controls = new THREE.OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
-        controls.target.set(0, 30, 0);
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.set(0, 30, 0);
 
-        scene.add(new THREE.AmbientLight(0xffffff, 0.75));
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
-        dirLight.position.set(120, 220, 140);
-        scene.add(dirLight);
-        const backLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
-        backLight.position.set(-120, 80, -120);
-        scene.add(backLight);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+      dirLight.position.set(120, 220, 140);
+      scene.add(dirLight);
+      const backLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
+      backLight.position.set(-120, 80, -120);
+      scene.add(backLight);
 
-        const gridHelper = new THREE.GridHelper(256, 16, 0x64748b, 0x334155);
-        scene.add(gridHelper);
+      // Bàn in 270x270mm (chuẩn Snapmaker U1 & Bambu A1)
+      const gridHelper = new THREE.GridHelper(270, 18, 0x475569, 0x1e293b);
+      scene.add(gridHelper);
 
-        const bedPlane = new THREE.Mesh(
-          new THREE.PlaneGeometry(256, 256),
-          new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })
-        );
-        bedPlane.rotation.x = -Math.PI / 2;
-        bedPlane.position.y = -0.05;
-        scene.add(bedPlane);
+      const bedPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(270, 270),
+        new THREE.MeshBasicMaterial({ color: 0x020617, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+      );
+      bedPlane.rotation.x = -Math.PI / 2;
+      bedPlane.position.y = -0.05;
+      scene.add(bedPlane);
 
-        let rawLoadedGeometry = null;
-        let originalGeometry = null;
-        let originalMesh = null;
-        let topMesh = null;
-        let bottomMesh = null;
-        let isArranged = false;
-        let currentCutY = 25;
+      // Mặt phẳng cắt
+      const cutPlaneIndicator = new THREE.Mesh(
+        new THREE.PlaneGeometry(220, 220),
+        new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })
+      );
+      cutPlaneIndicator.rotation.x = -Math.PI / 2;
+      scene.add(cutPlaneIndicator);
 
-        const cutPlaneIndicator = new THREE.Mesh(
-          new THREE.PlaneGeometry(220, 220),
-          new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })
-        );
-        cutPlaneIndicator.rotation.x = -Math.PI / 2;
-        scene.add(cutPlaneIndicator);
+      const cutBorder = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.PlaneGeometry(220, 220)),
+        new THREE.LineBasicMaterial({ color: 0xfbbf24 })
+      );
+      cutPlaneIndicator.add(cutBorder);
 
-        const cutBorder = new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.PlaneGeometry(220, 220)),
-          new THREE.LineBasicMaterial({ color: 0x4ade80 })
-        );
-        cutPlaneIndicator.add(cutBorder);
+      // Quản lý danh sách bộ phận (Parts)
+      let originalSnapshot = []; // Lưu bản gốc để khôi phục
+      let activeParts = []; // Mảng { id, name, mesh, colorHex, selected, visible, origPos }
+      let isExploded = false;
+      let currentCutY = 25;
 
-        const matOriginal = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45, side: THREE.DoubleSide });
-        const matTop = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, side: THREE.DoubleSide });
-        const matBottom = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, side: THREE.DoubleSide });
+      const palette = ['#ef4444', '#f8fafc', '#38bdf8', '#f59e0b', '#10b981', '#a855f7', '#ec4899', '#eab308'];
 
-        function mergeRawGeometries(geo1, geo2) {
-          const g1 = geo1.index ? geo1.toNonIndexed() : geo1.clone();
-          const g2 = geo2.index ? geo2.toNonIndexed() : geo2.clone();
-          const p1 = g1.attributes.position.array;
-          const p2 = g2.attributes.position.array;
-          const combined = new Float32Array(p1.length + p2.length);
-          combined.set(p1, 0);
-          combined.set(p2, p1.length);
-          const out = new THREE.BufferGeometry();
-          out.setAttribute('position', new THREE.BufferAttribute(combined, 3));
-          out.computeVertexNormals();
-          return out;
-        }
-
-        function createSampleGeometry() {
-          const bodyGeo = new THREE.SphereGeometry(24, 32, 24);
-          bodyGeo.scale(1, 1.15, 1.25);
-          bodyGeo.translate(0, 24, 0);
-
-          const headGeo = new THREE.SphereGeometry(17, 32, 24);
-          headGeo.translate(0, 54, 8);
-
-          return mergeRawGeometries(bodyGeo, headGeo);
-        }
-
-        function clearSceneMeshes() {
-          if (originalMesh) { scene.remove(originalMesh); originalMesh = null; }
-          if (topMesh) { scene.remove(topMesh); topMesh = null; }
-          if (bottomMesh) { scene.remove(bottomMesh); bottomMesh = null; }
-          isArranged = false;
-        }
-
-        function toggleExportButtons(enabled) {
-          document.getElementById('btn-arrange').disabled = !enabled;
-          document.getElementById('btn-export-all').disabled = !enabled;
-          document.getElementById('btn-export-parts').disabled = !enabled;
-        }
-
-        function updateCutPlanePosition() {
-          if (!originalGeometry) return;
-          originalGeometry.computeBoundingBox();
-          const minY = originalGeometry.boundingBox.min.y;
-          const maxY = originalGeometry.boundingBox.max.y;
-          const pct = parseFloat(document.getElementById('slider-cut').value) / 100;
-          currentCutY = minY + (maxY - minY) * pct;
-          cutPlaneIndicator.position.y = currentCutY;
-        }
-
-        function normalizeAndShow(geo) {
-          clearSceneMeshes();
-          const cleanGeo = geo.clone();
-          cleanGeo.computeBoundingBox();
-          const box = cleanGeo.boundingBox;
-          const center = new THREE.Vector3();
-          box.getCenter(center);
-
-          cleanGeo.translate(-center.x, -box.min.y, -center.z);
-          cleanGeo.computeVertexNormals();
-
-          originalGeometry = cleanGeo;
-          originalMesh = new THREE.Mesh(originalGeometry, matOriginal);
-          scene.add(originalMesh);
-
-          updateCutPlanePosition();
-          cutPlaneIndicator.visible = true;
-          toggleExportButtons(false);
-        }
-
-        function sliceGeometryByPlane(geometry, cutY) {
-          const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry.clone();
-          const pos = nonIndexed.attributes.position;
-          const topVerts = [];
-          const botVerts = [];
-
-          const pA = new THREE.Vector3(), pB = new THREE.Vector3(), pC = new THREE.Vector3();
-
-          function intersectY(p1, p2, y) {
-            const dy = p2.y - p1.y;
-            const t = Math.abs(dy) < 1e-6 ? 0.5 : (y - p1.y) / dy;
-            return new THREE.Vector3(
-              p1.x + t * (p2.x - p1.x),
-              y,
-              p1.z + t * (p2.z - p1.z)
-            );
-          }
-
-          function pushTri(arr, v1, v2, v3) {
-            arr.push(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z);
-          }
-
-          for (let i = 0; i < pos.count; i += 3) {
-            pA.fromBufferAttribute(pos, i);
-            pB.fromBufferAttribute(pos, i + 1);
-            pC.fromBufferAttribute(pos, i + 2);
-
-            const pts = [pA.clone(), pB.clone(), pC.clone()];
-            const above = pts.filter(p => p.y >= cutY);
-            const below = pts.filter(p => p.y < cutY);
-
-            if (above.length === 3) {
-              pushTri(topVerts, pts[0], pts[1], pts[2]);
-            } else if (below.length === 3) {
-              pushTri(botVerts, pts[0], pts[1], pts[2]);
-            } else if (above.length === 1 && below.length === 2) {
-              let idxTop = pts.findIndex(p => p.y >= cutY);
-              let vTop = pts[idxTop];
-              let vB1 = pts[(idxTop + 1) % 3];
-              let vB2 = pts[(idxTop + 2) % 3];
-              let i1 = intersectY(vTop, vB1, cutY);
-              let i2 = intersectY(vTop, vB2, cutY);
-              pushTri(topVerts, vTop, i1, i2);
-              pushTri(botVerts, i1, vB1, vB2);
-              pushTri(botVerts, i1, vB2, i2);
-            } else if (above.length === 2 && below.length === 1) {
-              let idxBot = pts.findIndex(p => p.y < cutY);
-              let vBot = pts[idxBot];
-              let vT1 = pts[(idxBot + 1) % 3];
-              let vT2 = pts[(idxBot + 2) % 3];
-              let i1 = intersectY(vBot, vT1, cutY);
-              let i2 = intersectY(vBot, vT2, cutY);
-              pushTri(botVerts, vBot, i1, i2);
-              pushTri(topVerts, i1, vT1, vT2);
-              pushTri(topVerts, i1, vT2, i2);
-            }
-          }
-
-          const topGeo = new THREE.BufferGeometry();
-          topGeo.setAttribute('position', new THREE.Float32BufferAttribute(topVerts, 3));
-          topGeo.computeVertexNormals();
-
-          const botGeo = new THREE.BufferGeometry();
-          botGeo.setAttribute('position', new THREE.Float32BufferAttribute(botVerts, 3));
-          botGeo.computeVertexNormals();
-
-          return { topGeo, botGeo };
-        }
-
-        function getSliceCenter(geo, cutY) {
-          const pos = geo.attributes.position;
-          let sumX = 0, sumZ = 0, count = 0;
-          for (let i = 0; i < pos.count; i++) {
-            if (Math.abs(pos.getY(i) - cutY) < 2.5) {
-              sumX += pos.getX(i);
-              sumZ += pos.getZ(i);
-              count++;
-            }
-          }
-          if (count > 0) return new THREE.Vector3(sumX / count, cutY, sumZ / count);
-          geo.computeBoundingBox();
-          const c = new THREE.Vector3();
-          geo.boundingBox.getCenter(c);
-          return new THREE.Vector3(c.x, cutY, c.z);
-        }
-
-        function performSplit() {
-          if (!originalGeometry) return;
-          setStatus('⏳ Đang cắt mô hình và tạo chốt khớp...', 'loading');
-
-          setTimeout(() => {
-            try {
-              const jointType = document.getElementById('select-joint').value;
-              const pinDia = parseFloat(document.getElementById('slider-pin-dia').value);
-              const pinLen = parseFloat(document.getElementById('slider-pin-len').value);
-              const tol = parseFloat(document.getElementById('slider-tolerance').value);
-
-              let { topGeo, botGeo } = sliceGeometryByPlane(originalGeometry, currentCutY);
-
-              if (topGeo.attributes.position.count === 0 || botGeo.attributes.position.count === 0) {
-                setStatus('⚠️ Mặt phẳng cắt đang nằm ngoài mô hình. Hãy kéo thanh trượt vào giữa mô hình!', 'info');
-                return;
-              }
-
-              if (jointType !== 'none') {
-                const sliceCenter = getSliceCenter(originalGeometry, currentCutY);
-                const radialSegments = jointType === 'hex' ? 6 : 32;
-
-                const pinGeo = new THREE.CylinderGeometry(pinDia / 2, pinDia / 2 * 0.94, pinLen + 2, radialSegments);
-                pinGeo.translate(sliceCenter.x, currentCutY - (pinLen / 2) + 1, sliceCenter.z);
-                topGeo = mergeRawGeometries(topGeo, pinGeo);
-
-                const holeInnerR = (pinDia / 2) + tol;
-                const holeOuterR = holeInnerR + 1.6;
-                const shape = new THREE.Shape();
-                shape.absarc(0, 0, holeOuterR, 0, Math.PI * 2, false);
-                const holePath = new THREE.Path();
-                holePath.absarc(0, 0, holeInnerR, 0, Math.PI * 2, true);
-                shape.holes.push(holePath);
-
-                const collarGeo = new THREE.ExtrudeGeometry(shape, {
-                  depth: pinLen * 0.7,
-                  bevelEnabled: false,
-                  curveSegments: radialSegments
-                });
-                collarGeo.rotateX(-Math.PI / 2);
-                collarGeo.translate(sliceCenter.x, currentCutY, sliceCenter.z);
-                botGeo = mergeRawGeometries(botGeo, collarGeo);
-              }
-
-              clearSceneMeshes();
-              cutPlaneIndicator.visible = false;
-
-              topMesh = new THREE.Mesh(topGeo, matTop);
-              bottomMesh = new THREE.Mesh(botGeo, matBottom);
-              topMesh.position.y = 18;
-
-              scene.add(topMesh);
-              scene.add(bottomMesh);
-              toggleExportButtons(true);
-
-              setStatus(`✅ Đã tách xong! Chốt ${pinDia}mm, khe hở ${tol}mm. Bấm <b>Úp mặt cắt xuống bàn in</b> để xếp khay.`, 'success');
-            } catch (err) {
-              setStatus('❌ Lỗi khi cắt file: ' + err.message, 'error');
-            }
-          }, 30);
-        }
-
-        function arrangeOnBed() {
-          if (!topMesh || !bottomMesh) return;
-
-          bottomMesh.geometry.computeBoundingBox();
-          const botBox = bottomMesh.geometry.boundingBox;
-          const botWidth = botBox.max.x - botBox.min.x;
-          const botCenter = new THREE.Vector3();
-          botBox.getCenter(botCenter);
-          bottomMesh.position.set(-botWidth / 2 - 10 - botCenter.x, -botBox.min.y, -botCenter.z);
-
-          if (!isArranged) {
-            topMesh.geometry.rotateX(Math.PI);
-            isArranged = true;
-          }
-          topMesh.geometry.computeBoundingBox();
-          const topBox = topMesh.geometry.boundingBox;
-          const topWidth = topBox.max.x - topBox.min.x;
-          const topCenter = new THREE.Vector3();
-          topBox.getCenter(topCenter);
-          topMesh.position.set(topWidth / 2 + 10 - topCenter.x, -topBox.min.y, -topCenter.z);
-
-          setStatus('✅ Đã lật ngửa phần trên & xếp gọn 2 mảnh lên bàn in!', 'success');
-        }
-
-        const exporter = new THREE.STLExporter();
-        function downloadSTL(meshOrGroup, filename) {
-          const result = exporter.parse(meshOrGroup, { binary: true });
-          const blob = new Blob([result], { type: 'application/octet-stream' });
-          const link = document.createElement('a');
-          link.href = URL.createObjectURL(blob);
-          link.download = filename;
-          link.click();
-        }
-
-        document.getElementById('btn-rot-x').addEventListener('click', () => {
-          if (!originalGeometry) return;
-          originalGeometry.rotateX(-Math.PI / 2);
-          normalizeAndShow(originalGeometry);
-          setStatus('🔄 Đã xoay dựng đứng mô hình (-90° trục X).', 'success');
-        });
-
-        document.getElementById('btn-rot-y').addEventListener('click', () => {
-          if (!originalGeometry) return;
-          originalGeometry.rotateY(Math.PI / 2);
-          normalizeAndShow(originalGeometry);
-          setStatus('🔄 Đã xoay mô hình 90° quanh trục đứng.', 'success');
-        });
-
-        document.getElementById('btn-fit-bed').addEventListener('click', () => {
-          if (!originalGeometry) return;
-          originalGeometry.computeBoundingBox();
-          const size = new THREE.Vector3();
-          originalGeometry.boundingBox.getSize(size);
-          const maxSide = Math.max(size.x, size.y, size.z);
-          if (maxSide > 0) {
-            const scale = 150 / maxSide;
-            originalGeometry.scale(scale, scale, scale);
-            normalizeAndShow(originalGeometry);
-            setStatus('📏 Đã thu phóng mô hình vừa chuẩn bàn in 150mm.', 'success');
-          }
-        });
-
-        document.getElementById('stl-input').addEventListener('change', (e) => {
-          const file = e.target.files[0];
-          if (!file) return;
-          setStatus('⏳ Đang tải file STL...', 'loading');
-          const reader = new FileReader();
-          reader.onload = (ev) => {
-            const loader = new THREE.STLLoader();
-            rawLoadedGeometry = loader.parse(ev.target.result);
-            normalizeAndShow(rawLoadedGeometry);
-            setStatus(`📂 Đã mở: <b>${file.name}</b>. Bấm <b>Dựng X (-90°)</b> nếu bị nằm ngang.`, 'success');
-          };
-          reader.readAsArrayBuffer(file);
-        });
-
-        document.getElementById('slider-cut').addEventListener('input', (e) => {
-          document.getElementById('val-cut').textContent = `${e.target.value} %`;
-          updateCutPlanePosition();
-        });
-        document.getElementById('slider-pin-dia').addEventListener('input', (e) => {
-          document.getElementById('val-pin-dia').textContent = `${parseFloat(e.target.value).toFixed(1)} mm`;
-        });
-        document.getElementById('slider-pin-len').addEventListener('input', (e) => {
-          document.getElementById('val-pin-len').textContent = `${parseFloat(e.target.value).toFixed(1)} mm`;
-        });
-        document.getElementById('slider-tolerance').addEventListener('input', (e) => {
-          document.getElementById('val-tolerance').textContent = `${parseFloat(e.target.value).toFixed(2)} mm`;
-        });
-
-        document.getElementById('btn-split').addEventListener('click', performSplit);
-        document.getElementById('btn-arrange').addEventListener('click', arrangeOnBed);
-        document.getElementById('btn-reset').addEventListener('click', () => {
-          if (rawLoadedGeometry) normalizeAndShow(rawLoadedGeometry);
-        });
-
-        document.getElementById('btn-export-all').addEventListener('click', () => {
-          if (!topMesh || !bottomMesh) return;
-          const group = new THREE.Group();
-          const m1 = topMesh.clone(); m1.updateMatrixWorld();
-          const m2 = bottomMesh.clone(); m2.updateMatrixWorld();
-          group.add(m1); group.add(m2);
-          downloadSTL(group, 'mo_hinh_tach_khop_2_manh.stl');
-        });
-
-        document.getElementById('btn-export-parts').addEventListener('click', () => {
-          if (!topMesh || !bottomMesh) return;
-          const m1 = topMesh.clone(); m1.position.set(0, 0, 0); m1.updateMatrixWorld();
-          const m2 = bottomMesh.clone(); m2.position.set(0, 0, 0); m2.updateMatrixWorld();
-          downloadSTL(m1, 'phan_1_tren_co_chot.stl');
-          setTimeout(() => downloadSTL(m2, 'phan_2_duoi_co_hoc.stl'), 400);
-        });
-
-        window.addEventListener('resize', () => {
-          camera.aspect = window.innerWidth / window.innerHeight;
-          camera.updateProjectionMatrix();
-          renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-
-        rawLoadedGeometry = createSampleGeometry();
-        normalizeAndShow(rawLoadedGeometry);
-        setStatus('✅ Đã sẵn sàng! Kéo thanh <b>Vị trí mặt cắt</b> hoặc bấm <b>Mở file .STL</b>.', 'success');
-
-        function animate() {
-          requestAnimationFrame(animate);
-          controls.update();
-          renderer.render(scene, camera);
-        }
-        animate();
-      } catch (err) {
-        setStatus('❌ Lỗi khởi tạo 3D: ' + err.message, 'error');
+      function clearActiveParts() {
+        activeParts.forEach(p => scene.remove(p.mesh));
+        activeParts = [];
+        isExploded = false;
       }
-    });
-  </script>
-</body>
-</html>
+
+      function updateDimensionsAndCutPlane() {
+        if (activeParts.length === 0) return;
+        const box = new THREE.Box3();
+        activeParts.forEach(p => { if (p.visible) box.expandByObject(p.mesh); });
+        if (box.isEmpty()) return;
+
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        document.getElementById('dim-info').textContent = `Kích thước: ${size.x.toFixed(1)} × ${size.z.toFixed(1)} × ${size.y.toFixed(1)} mm`;
+
+        const pct = parseFloat(document.getElementById('slider-cut').value) / 100;
+        currentCutY = box.min.y + (box.max.y - box.min.y) * pct;
+        cutPlaneIndicator.position.y = currentCutY;
+      }
+
+      function centerPartsOnBed(partsList) {
+        const box = new THREE.Box3();
+        partsList.forEach(p => box.expandByObject(p.mesh));
+        if (box.isEmpty()) return;
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+
+        partsList.forEach(p => {
+          p.mesh.geometry.translate(-center.x, -box.min.y, -center.z);
+          p.mesh.geometry.computeVertexNormals();
+          p.origPos = p.mesh.position.clone();
+        });
+      }
+
+      function renderPartsUI() {
+        const listEl = document.getElementById('parts-list');
+        document.getElementById('part-count').textContent = activeParts.length;
+        listEl.innerHTML = '';
+
+        activeParts.forEach((part, idx) => {
+          const triCount = Math.round(part.mesh.geometry.attributes.position.count / 3);
+          const row = document.createElement('div');
+          row.className = `flex items-center justify-between p-2 rounded-lg border text-xs transition ${
+            part.selected ? 'bg-sky-950/80 border-sky-500' : 'bg-slate-800/90 border-slate-700 hover:border-slate-500'
+          }`;
+
+          row.innerHTML = `
+            <div class="flex items-center gap-2 overflow-hidden">
+              <input type="checkbox" ${part.selected ? 'checked' : ''} class="chk-part cursor-pointer" data-idx="${idx}" />
+              <input type="color" value="${part.colorHex}" class="inp-color w-5 h-5 rounded cursor-pointer bg-transparent border-0" data-idx="${idx}" />
+              <div class="truncate">
+                <div class="font-semibold text-slate-100 truncate">${part.name}</div>
+                <div class="text-[10px] text-slate-400">${triCount.toLocaleString()} tam giác</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button class="btn-eye px-1.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[11px]" data-idx="${idx}" title="Ẩn/Hiện">${part.visible ? '👁️' : '🙈'}</button>
+              <button class="btn-dl-one px-1.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[11px]" data-idx="${idx}" title="Tải riêng phần này">⬇️</button>
+            </div>
+          `;
+          listEl.appendChild(row);
+        });
+
+        // Gắn sự kiện cho từng dòng
+        listEl.querySelectorAll('.chk-part').forEach(el => {
+          el.addEventListener('change', (e) => {
+            const i = parseInt(e.target.dataset.idx);
+            activeParts[i].selected = e.target.checked;
+            renderPartsUI();
+          });
+        });
+
+        listEl.querySelectorAll('.inp-color').forEach(el => {
+          el.addEventListener('input', (e) => {
+            const i = parseInt(e.target.dataset.idx);
+            activeParts[i].colorHex = e.target.value;
+            activeParts[i].mesh.material.color.set(e.target.value);
+          });
+        });
+
+        listEl.querySelectorAll('.btn-eye').forEach(el => {
+          el.addEventListener('click', (e) => {
