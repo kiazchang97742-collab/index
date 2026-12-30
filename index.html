@@ -5,15 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Mesh Splitter Pro - Tách Màu & Khớp Nối In 3D</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Thư viện Three.js + Loaders + JSZip từ Cloudflare CDN siêu ổn định -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/3MFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <style>
     body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0f172a; color: #e2e8f0; }
     #canvas-container { width: 100vw; height: 100vh; display: block; }
@@ -22,12 +13,34 @@
     ::-webkit-scrollbar-track { background: #1e293b; }
     ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
   </style>
+  <!-- Bắt lỗi toàn cục ngay từ đầu -->
+  <script>
+    window.addEventListener('error', function(e) {
+      var b = document.getElementById('status-banner');
+      if (b) {
+        b.style.background = '#450a0a';
+        b.style.borderColor = '#ef4444';
+        b.style.color = '#fca5a5';
+        b.innerHTML = '❌ Lỗi: ' + (e.message || 'Không tải được thư viện 3D');
+      }
+    });
+  </script>
+  <!-- Nạp Three.js và fflate (bắt buộc cho 3MFLoader) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/fflate@0.7.4/umd/index.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/3MFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
 <body>
 
   <div id="canvas-container"></div>
 
-  <!-- Thanh công cụ trên cùng (Dark UI giống 3D Mesh Splitter) -->
+  <!-- Thanh công cụ trên cùng -->
   <div class="fixed top-3 left-3 z-10 flex items-center gap-3 bg-slate-900/95 backdrop-blur px-4 py-2.5 rounded-xl shadow-2xl border border-slate-700">
     <div class="w-8 h-8 rounded-lg bg-sky-500 text-slate-950 flex items-center justify-center font-black text-base">3D</div>
     <div>
@@ -45,10 +58,9 @@
     <span>⏳ Đang khởi tạo không gian 3D...</span>
   </div>
 
-  <!-- Cột công cụ bên trái: Tách thông minh & Cắt khớp -->
+  <!-- Cột công cụ bên trái -->
   <div class="fixed top-20 left-3 bottom-3 w-72 z-10 bg-slate-900/95 backdrop-blur rounded-2xl shadow-2xl border border-slate-700/80 p-3.5 flex flex-col justify-between overflow-y-auto">
     <div class="space-y-3">
-      <!-- Xoay & Kích thước -->
       <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 space-y-2">
         <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">1. Hướng & Kích thước bàn in</div>
         <div class="grid grid-cols-3 gap-1.5">
@@ -59,7 +71,6 @@
         <div id="dim-info" class="text-[11px] text-sky-400 font-mono text-center bg-slate-950/60 py-1 rounded">Kích thước: -- × -- × -- mm</div>
       </div>
 
-      <!-- Tách bộ phận thông minh -->
       <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 space-y-2">
         <div class="text-[11px] font-bold uppercase tracking-wider text-sky-400">2. Tách Thông Minh (Smart Split)</div>
         <button id="btn-split-color" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs py-2.5 rounded-lg shadow transition flex items-center justify-center gap-1.5">
@@ -73,7 +84,6 @@
         </button>
       </div>
 
-      <!-- Cắt ngang tạo chốt nối -->
       <div class="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700 space-y-2">
         <div class="flex items-center justify-between">
           <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">3. Cắt Mặt Phẳng & Chốt</span>
@@ -110,7 +120,7 @@
     </button>
   </div>
 
-  <!-- Cột bên phải: Quản lý đối tượng & Xuất file miễn phí -->
+  <!-- Cột bên phải -->
   <div class="fixed top-20 right-3 bottom-3 w-80 z-10 bg-slate-900/95 backdrop-blur rounded-2xl shadow-2xl border border-slate-700/80 p-3.5 flex flex-col justify-between">
     <div class="flex flex-col h-full overflow-hidden">
       <div class="flex items-center justify-between border-b border-slate-700 pb-2 mb-2">
@@ -123,12 +133,10 @@
         </div>
       </div>
 
-      <!-- Danh sách các bộ phận đã tách -->
       <div id="parts-list" class="flex-1 overflow-y-auto space-y-1.5 pr-1">
         <div class="text-xs text-slate-500 text-center py-8">Chưa có bộ phận tách rời</div>
       </div>
 
-      <!-- Khu vực xuất file miễn phí -->
       <div class="border-t border-slate-700 pt-3 mt-2 space-y-2">
         <button id="btn-arrange-bed" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs py-2 rounded-xl transition">
           📐 Xếp dàn tất cả lên bàn in (Z=0)
@@ -146,165 +154,5 @@
   </div>
 
   <script>
-    function setStatus(msg, type = 'info') {
-      const banner = document.getElementById('status-banner');
-      banner.innerHTML = msg;
-      banner.className = `fixed top-3 left-1/2 -translate-x-1/2 z-10 px-4 py-2 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 max-w-lg text-center border ${
-        type === 'success' ? 'bg-emerald-950/95 border-emerald-500 text-emerald-300' :
-        type === 'error' ? 'bg-red-950/95 border-red-500 text-red-300' :
-        type === 'loading' ? 'bg-sky-950/95 border-sky-500 text-sky-300' :
-        'bg-slate-900/95 border-slate-600 text-amber-300'
-      }`;
-    }
-
-    window.addEventListener('error', function(e) {
-      setStatus('❌ Lỗi: ' + e.message, 'error');
-    });
-
-    window.addEventListener('DOMContentLoaded', function() {
-      if (typeof THREE === 'undefined') {
-        setStatus('❌ Không tải được thư viện 3D. Kiểm tra lại mạng Internet!', 'error');
-        return;
-      }
-
-      const container = document.getElementById('canvas-container');
-      const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x0f172a);
-
-      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 5000);
-      camera.position.set(160, 140, 180);
-
-      const renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(window.devicePixelRatio || 1);
-      container.appendChild(renderer.domElement);
-
-      const controls = new THREE.OrbitControls(camera, renderer.domElement);
-      controls.enableDamping = true;
-      controls.target.set(0, 30, 0);
-
-      scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-      const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
-      dirLight.position.set(120, 220, 140);
-      scene.add(dirLight);
-      const backLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
-      backLight.position.set(-120, 80, -120);
-      scene.add(backLight);
-
-      // Bàn in 270x270mm (chuẩn Snapmaker U1 & Bambu A1)
-      const gridHelper = new THREE.GridHelper(270, 18, 0x475569, 0x1e293b);
-      scene.add(gridHelper);
-
-      const bedPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(270, 270),
-        new THREE.MeshBasicMaterial({ color: 0x020617, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
-      );
-      bedPlane.rotation.x = -Math.PI / 2;
-      bedPlane.position.y = -0.05;
-      scene.add(bedPlane);
-
-      // Mặt phẳng cắt
-      const cutPlaneIndicator = new THREE.Mesh(
-        new THREE.PlaneGeometry(220, 220),
-        new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })
-      );
-      cutPlaneIndicator.rotation.x = -Math.PI / 2;
-      scene.add(cutPlaneIndicator);
-
-      const cutBorder = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.PlaneGeometry(220, 220)),
-        new THREE.LineBasicMaterial({ color: 0xfbbf24 })
-      );
-      cutPlaneIndicator.add(cutBorder);
-
-      // Quản lý danh sách bộ phận (Parts)
-      let originalSnapshot = []; // Lưu bản gốc để khôi phục
-      let activeParts = []; // Mảng { id, name, mesh, colorHex, selected, visible, origPos }
-      let isExploded = false;
-      let currentCutY = 25;
-
-      const palette = ['#ef4444', '#f8fafc', '#38bdf8', '#f59e0b', '#10b981', '#a855f7', '#ec4899', '#eab308'];
-
-      function clearActiveParts() {
-        activeParts.forEach(p => scene.remove(p.mesh));
-        activeParts = [];
-        isExploded = false;
-      }
-
-      function updateDimensionsAndCutPlane() {
-        if (activeParts.length === 0) return;
-        const box = new THREE.Box3();
-        activeParts.forEach(p => { if (p.visible) box.expandByObject(p.mesh); });
-        if (box.isEmpty()) return;
-
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        document.getElementById('dim-info').textContent = `Kích thước: ${size.x.toFixed(1)} × ${size.z.toFixed(1)} × ${size.y.toFixed(1)} mm`;
-
-        const pct = parseFloat(document.getElementById('slider-cut').value) / 100;
-        currentCutY = box.min.y + (box.max.y - box.min.y) * pct;
-        cutPlaneIndicator.position.y = currentCutY;
-      }
-
-      function centerPartsOnBed(partsList) {
-        const box = new THREE.Box3();
-        partsList.forEach(p => box.expandByObject(p.mesh));
-        if (box.isEmpty()) return;
-        const center = new THREE.Vector3();
-        box.getCenter(center);
-
-        partsList.forEach(p => {
-          p.mesh.geometry.translate(-center.x, -box.min.y, -center.z);
-          p.mesh.geometry.computeVertexNormals();
-          p.origPos = p.mesh.position.clone();
-        });
-      }
-
-      function renderPartsUI() {
-        const listEl = document.getElementById('parts-list');
-        document.getElementById('part-count').textContent = activeParts.length;
-        listEl.innerHTML = '';
-
-        activeParts.forEach((part, idx) => {
-          const triCount = Math.round(part.mesh.geometry.attributes.position.count / 3);
-          const row = document.createElement('div');
-          row.className = `flex items-center justify-between p-2 rounded-lg border text-xs transition ${
-            part.selected ? 'bg-sky-950/80 border-sky-500' : 'bg-slate-800/90 border-slate-700 hover:border-slate-500'
-          }`;
-
-          row.innerHTML = `
-            <div class="flex items-center gap-2 overflow-hidden">
-              <input type="checkbox" ${part.selected ? 'checked' : ''} class="chk-part cursor-pointer" data-idx="${idx}" />
-              <input type="color" value="${part.colorHex}" class="inp-color w-5 h-5 rounded cursor-pointer bg-transparent border-0" data-idx="${idx}" />
-              <div class="truncate">
-                <div class="font-semibold text-slate-100 truncate">${part.name}</div>
-                <div class="text-[10px] text-slate-400">${triCount.toLocaleString()} tam giác</div>
-              </div>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button class="btn-eye px-1.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[11px]" data-idx="${idx}" title="Ẩn/Hiện">${part.visible ? '👁️' : '🙈'}</button>
-              <button class="btn-dl-one px-1.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-[11px]" data-idx="${idx}" title="Tải riêng phần này">⬇️</button>
-            </div>
-          `;
-          listEl.appendChild(row);
-        });
-
-        // Gắn sự kiện cho từng dòng
-        listEl.querySelectorAll('.chk-part').forEach(el => {
-          el.addEventListener('change', (e) => {
-            const i = parseInt(e.target.dataset.idx);
-            activeParts[i].selected = e.target.checked;
-            renderPartsUI();
-          });
-        });
-
-        listEl.querySelectorAll('.inp-color').forEach(el => {
-          el.addEventListener('input', (e) => {
-            const i = parseInt(e.target.dataset.idx);
-            activeParts[i].colorHex = e.target.value;
-            activeParts[i].mesh.material.color.set(e.target.value);
-          });
-        });
-
-        listEl.querySelectorAll('.btn-eye').forEach(el => {
-          el.addEventListener('click', (e) => {
+    function setStatus(msg, type) {
+      const banner = document.
