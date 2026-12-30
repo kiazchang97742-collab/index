@@ -40,7 +40,7 @@
 
   <!-- Thông báo trạng thái -->
   <div id="status-banner" class="fixed top-3 left-1/2 -translate-x-1/2 z-10 bg-amber-50 border border-amber-300 text-amber-900 px-4 py-2 rounded-xl shadow text-xs font-medium flex items-center gap-2 max-w-md text-center">
-    <span>💡 Nếu mô hình bị nằm ngang, hãy bấm <b>Xoay đứng (-90°)</b> trước khi cắt.</span>
+    <span>💡 Nếu mô hình bị nằm ngang, hãy bấm <b>Dựng X (-90°)</b> trước khi cắt.</span>
   </div>
 
   <!-- Bảng điều khiển bên phải -->
@@ -141,7 +141,6 @@
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { STLLoader } from 'three/addons/loaders/STLLoader.js';
     import { STLExporter } from 'three/addons/exporters/STLExporter.js';
-    import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
     import { SUBTRACTION, ADDITION, Brush, Evaluator } from 'three-bvh-csg';
 
     const container = document.getElementById('canvas-container');
@@ -168,4 +167,137 @@
     backLight.position.set(-120, 80, -120);
     scene.add(backLight);
 
-    const gridHelper = new THREE.GridHelper(2
+    const gridHelper = new THREE.GridHelper(256, 16, 0x64748b, 0x334155);
+    scene.add(gridHelper);
+
+    const bedPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(256, 256),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })
+    );
+    bedPlane.rotation.x = -Math.PI / 2;
+    bedPlane.position.y = -0.05;
+    scene.add(bedPlane);
+
+    let rawLoadedGeometry = null;
+    let originalGeometry = null;
+    let originalMesh = null;
+    let topMesh = null;
+    let bottomMesh = null;
+    let isArranged = false;
+    let currentCutY = 25;
+
+    const cutPlaneIndicator = new THREE.Mesh(
+      new THREE.PlaneGeometry(220, 220),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })
+    );
+    cutPlaneIndicator.rotation.x = -Math.PI / 2;
+    scene.add(cutPlaneIndicator);
+
+    const cutBorder = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.PlaneGeometry(220, 220)),
+      new THREE.LineBasicMaterial({ color: 0x4ade80 })
+    );
+    cutPlaneIndicator.add(cutBorder);
+
+    const matOriginal = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45, side: THREE.DoubleSide });
+    const matTop = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, side: THREE.DoubleSide });
+    const matBottom = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, side: THREE.DoubleSide });
+
+    function createSampleGeometry() {
+      const evaluator = new Evaluator();
+      const bodyGeo = new THREE.SphereGeometry(24, 32, 24);
+      bodyGeo.scale(1, 1.15, 1.25);
+      const bodyBrush = new Brush(bodyGeo);
+      bodyBrush.position.set(0, 24, 0);
+      bodyBrush.updateMatrixWorld();
+
+      const headGeo = new THREE.SphereGeometry(17, 32, 24);
+      const headBrush = new Brush(headGeo);
+      headBrush.position.set(0, 54, 10);
+      headBrush.updateMatrixWorld();
+
+      return evaluator.evaluate(bodyBrush, headBrush, ADDITION).geometry;
+    }
+
+    function normalizeAndShow(geo) {
+      clearSceneMeshes();
+      const cleanGeo = geo.clone();
+      cleanGeo.computeBoundingBox();
+      const box = cleanGeo.boundingBox;
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+
+      cleanGeo.translate(-center.x, -box.min.y, -center.z);
+      cleanGeo.computeVertexNormals();
+
+      if (!cleanGeo.attributes.uv) {
+        const count = cleanGeo.attributes.position.count;
+        cleanGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      }
+
+      originalGeometry = cleanGeo;
+      originalMesh = new THREE.Mesh(originalGeometry, matOriginal);
+      scene.add(originalMesh);
+
+      updateCutPlanePosition();
+      cutPlaneIndicator.visible = true;
+      toggleExportButtons(false);
+    }
+
+    function clearSceneMeshes() {
+      if (originalMesh) { scene.remove(originalMesh); originalMesh = null; }
+      if (topMesh) { scene.remove(topMesh); topMesh = null; }
+      if (bottomMesh) { scene.remove(bottomMesh); bottomMesh = null; }
+      isArranged = false;
+    }
+
+    function updateCutPlanePosition() {
+      if (!originalGeometry) return;
+      originalGeometry.computeBoundingBox();
+      const minY = originalGeometry.boundingBox.min.y;
+      const maxY = originalGeometry.boundingBox.max.y;
+      const pct = parseFloat(document.getElementById('slider-cut').value) / 100;
+      currentCutY = minY + (maxY - minY) * pct;
+      cutPlaneIndicator.position.y = currentCutY;
+    }
+
+    function setStatus(msg, type = 'info') {
+      const banner = document.getElementById('status-banner');
+      banner.innerHTML = msg;
+      banner.className = `fixed top-3 left-1/2 -translate-x-1/2 z-10 px-4 py-2 rounded-xl shadow text-xs font-medium flex items-center gap-2 max-w-lg text-center border ${
+        type === 'success' ? 'bg-green-50 border-green-300 text-green-900' :
+        type === 'loading' ? 'bg-blue-50 border-blue-300 text-blue-900' :
+        'bg-amber-50 border-amber-300 text-amber-900'
+      }`;
+    }
+
+    function toggleExportButtons(enabled) {
+      document.getElementById('btn-arrange').disabled = !enabled;
+      document.getElementById('btn-export-all').disabled = !enabled;
+      document.getElementById('btn-export-parts').disabled = !enabled;
+    }
+
+    function sliceGeometryByPlane(geometry, cutY) {
+      const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+      const pos = nonIndexed.attributes.position;
+      const topVerts = [];
+      const botVerts = [];
+
+      const pA = new THREE.Vector3(), pB = new THREE.Vector3(), pC = new THREE.Vector3();
+
+      function intersectY(p1, p2, y) {
+        const t = (y - p1.y) / (p2.y - p1.y);
+        return new THREE.Vector3(
+          p1.x + t * (p2.x - p1.x),
+          y,
+          p1.z + t * (p2.z - p1.z)
+        );
+      }
+
+      function pushTri(arr, v1, v2, v3) {
+        arr.push(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z);
+      }
+
+      for (let i = 0; i < pos.count; i += 3) {
+        pA.fromBufferAttribute(pos, i);
+        pB.fromBufferAttribute(pos, i + 1);
