@@ -5,19 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Công cụ Tách Khớp In 3D</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Dùng thư viện Three.js từ Cloudflare CDN (ổn định nhất tại VN) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/STLExporter.js"></script>
   <style>
     body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #1e293b; }
     #canvas-container { width: 100vw; height: 100vh; display: block; }
     input[type=range] { accent-color: #16a34a; }
   </style>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-      }
-    }
-  </script>
 </head>
 <body class="text-slate-800">
 
@@ -38,7 +35,7 @@
 
   <!-- Thông báo trạng thái -->
   <div id="status-banner" class="fixed top-3 left-1/2 -translate-x-1/2 z-10 bg-amber-50 border border-amber-300 text-amber-900 px-4 py-2 rounded-xl shadow text-xs font-medium flex items-center gap-2 max-w-md text-center">
-    <span>⏳ Đang khởi tạo không gian 3D...</span>
+    <span>⏳ Đang tải thư viện 3D...</span>
   </div>
 
   <!-- Bảng điều khiển bên phải -->
@@ -118,4 +115,454 @@
     </div>
 
     <!-- Khu vực xuất file -->
-    <div
+    <div class="border-t pt-2.5 space-y-2 mt-3">
+      <div class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+        <span class="w-5 h-5 rounded-full bg-slate-800 text-white text-xs flex items-center justify-center">2</span>
+        XUẤT FILE IN BAMBU / ORCA
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-export-all" disabled class="bg-slate-900 disabled:bg-slate-300 hover:bg-slate-800 text-white text-xs font-semibold py-2 px-2 rounded-xl transition">
+          ⬇️ Tải cả 2 mảnh
+        </button>
+        <button id="btn-export-parts" disabled class="bg-emerald-700 disabled:bg-slate-300 hover:bg-emerald-800 text-white text-xs font-semibold py-2 px-2 rounded-xl transition">
+          📦 Tải rời từng phần
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function setStatus(msg, type = 'info') {
+      const banner = document.getElementById('status-banner');
+      banner.innerHTML = msg;
+      banner.className = `fixed top-3 left-1/2 -translate-x-1/2 z-10 px-4 py-2 rounded-xl shadow text-xs font-medium flex items-center gap-2 max-w-lg text-center border ${
+        type === 'success' ? 'bg-green-50 border-green-300 text-green-900' :
+        type === 'error' ? 'bg-red-50 border-red-300 text-red-900' :
+        type === 'loading' ? 'bg-blue-50 border-blue-300 text-blue-900' :
+        'bg-amber-50 border-amber-300 text-amber-900'
+      }`;
+    }
+
+    window.addEventListener('error', function(e) {
+      setStatus('❌ Lỗi hệ thống: ' + e.message, 'error');
+    });
+
+    window.addEventListener('DOMContentLoaded', function() {
+      if (typeof THREE === 'undefined') {
+        setStatus('❌ Không tải được thư viện Three.js. Hãy kiểm tra lại kết nối mạng!', 'error');
+        return;
+      }
+
+      try {
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1e293b);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 4000);
+        camera.position.set(160, 140, 180);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio || 1);
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.target.set(0, 30, 0);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+        dirLight.position.set(120, 220, 140);
+        scene.add(dirLight);
+        const backLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+        backLight.position.set(-120, 80, -120);
+        scene.add(backLight);
+
+        const gridHelper = new THREE.GridHelper(256, 16, 0x64748b, 0x334155);
+        scene.add(gridHelper);
+
+        const bedPlane = new THREE.Mesh(
+          new THREE.PlaneGeometry(256, 256),
+          new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })
+        );
+        bedPlane.rotation.x = -Math.PI / 2;
+        bedPlane.position.y = -0.05;
+        scene.add(bedPlane);
+
+        let rawLoadedGeometry = null;
+        let originalGeometry = null;
+        let originalMesh = null;
+        let topMesh = null;
+        let bottomMesh = null;
+        let isArranged = false;
+        let currentCutY = 25;
+
+        const cutPlaneIndicator = new THREE.Mesh(
+          new THREE.PlaneGeometry(220, 220),
+          new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false })
+        );
+        cutPlaneIndicator.rotation.x = -Math.PI / 2;
+        scene.add(cutPlaneIndicator);
+
+        const cutBorder = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.PlaneGeometry(220, 220)),
+          new THREE.LineBasicMaterial({ color: 0x4ade80 })
+        );
+        cutPlaneIndicator.add(cutBorder);
+
+        const matOriginal = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45, side: THREE.DoubleSide });
+        const matTop = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, side: THREE.DoubleSide });
+        const matBottom = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, side: THREE.DoubleSide });
+
+        function mergeRawGeometries(geo1, geo2) {
+          const g1 = geo1.index ? geo1.toNonIndexed() : geo1.clone();
+          const g2 = geo2.index ? geo2.toNonIndexed() : geo2.clone();
+          const p1 = g1.attributes.position.array;
+          const p2 = g2.attributes.position.array;
+          const combined = new Float32Array(p1.length + p2.length);
+          combined.set(p1, 0);
+          combined.set(p2, p1.length);
+          const out = new THREE.BufferGeometry();
+          out.setAttribute('position', new THREE.BufferAttribute(combined, 3));
+          out.computeVertexNormals();
+          return out;
+        }
+
+        function createSampleGeometry() {
+          const bodyGeo = new THREE.SphereGeometry(24, 32, 24);
+          bodyGeo.scale(1, 1.15, 1.25);
+          bodyGeo.translate(0, 24, 0);
+
+          const headGeo = new THREE.SphereGeometry(17, 32, 24);
+          headGeo.translate(0, 54, 8);
+
+          return mergeRawGeometries(bodyGeo, headGeo);
+        }
+
+        function clearSceneMeshes() {
+          if (originalMesh) { scene.remove(originalMesh); originalMesh = null; }
+          if (topMesh) { scene.remove(topMesh); topMesh = null; }
+          if (bottomMesh) { scene.remove(bottomMesh); bottomMesh = null; }
+          isArranged = false;
+        }
+
+        function toggleExportButtons(enabled) {
+          document.getElementById('btn-arrange').disabled = !enabled;
+          document.getElementById('btn-export-all').disabled = !enabled;
+          document.getElementById('btn-export-parts').disabled = !enabled;
+        }
+
+        function updateCutPlanePosition() {
+          if (!originalGeometry) return;
+          originalGeometry.computeBoundingBox();
+          const minY = originalGeometry.boundingBox.min.y;
+          const maxY = originalGeometry.boundingBox.max.y;
+          const pct = parseFloat(document.getElementById('slider-cut').value) / 100;
+          currentCutY = minY + (maxY - minY) * pct;
+          cutPlaneIndicator.position.y = currentCutY;
+        }
+
+        function normalizeAndShow(geo) {
+          clearSceneMeshes();
+          const cleanGeo = geo.clone();
+          cleanGeo.computeBoundingBox();
+          const box = cleanGeo.boundingBox;
+          const center = new THREE.Vector3();
+          box.getCenter(center);
+
+          cleanGeo.translate(-center.x, -box.min.y, -center.z);
+          cleanGeo.computeVertexNormals();
+
+          originalGeometry = cleanGeo;
+          originalMesh = new THREE.Mesh(originalGeometry, matOriginal);
+          scene.add(originalMesh);
+
+          updateCutPlanePosition();
+          cutPlaneIndicator.visible = true;
+          toggleExportButtons(false);
+        }
+
+        function sliceGeometryByPlane(geometry, cutY) {
+          const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+          const pos = nonIndexed.attributes.position;
+          const topVerts = [];
+          const botVerts = [];
+
+          const pA = new THREE.Vector3(), pB = new THREE.Vector3(), pC = new THREE.Vector3();
+
+          function intersectY(p1, p2, y) {
+            const dy = p2.y - p1.y;
+            const t = Math.abs(dy) < 1e-6 ? 0.5 : (y - p1.y) / dy;
+            return new THREE.Vector3(
+              p1.x + t * (p2.x - p1.x),
+              y,
+              p1.z + t * (p2.z - p1.z)
+            );
+          }
+
+          function pushTri(arr, v1, v2, v3) {
+            arr.push(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z);
+          }
+
+          for (let i = 0; i < pos.count; i += 3) {
+            pA.fromBufferAttribute(pos, i);
+            pB.fromBufferAttribute(pos, i + 1);
+            pC.fromBufferAttribute(pos, i + 2);
+
+            const pts = [pA.clone(), pB.clone(), pC.clone()];
+            const above = pts.filter(p => p.y >= cutY);
+            const below = pts.filter(p => p.y < cutY);
+
+            if (above.length === 3) {
+              pushTri(topVerts, pts[0], pts[1], pts[2]);
+            } else if (below.length === 3) {
+              pushTri(botVerts, pts[0], pts[1], pts[2]);
+            } else if (above.length === 1 && below.length === 2) {
+              let idxTop = pts.findIndex(p => p.y >= cutY);
+              let vTop = pts[idxTop];
+              let vB1 = pts[(idxTop + 1) % 3];
+              let vB2 = pts[(idxTop + 2) % 3];
+              let i1 = intersectY(vTop, vB1, cutY);
+              let i2 = intersectY(vTop, vB2, cutY);
+              pushTri(topVerts, vTop, i1, i2);
+              pushTri(botVerts, i1, vB1, vB2);
+              pushTri(botVerts, i1, vB2, i2);
+            } else if (above.length === 2 && below.length === 1) {
+              let idxBot = pts.findIndex(p => p.y < cutY);
+              let vBot = pts[idxBot];
+              let vT1 = pts[(idxBot + 1) % 3];
+              let vT2 = pts[(idxBot + 2) % 3];
+              let i1 = intersectY(vBot, vT1, cutY);
+              let i2 = intersectY(vBot, vT2, cutY);
+              pushTri(botVerts, vBot, i1, i2);
+              pushTri(topVerts, i1, vT1, vT2);
+              pushTri(topVerts, i1, vT2, i2);
+            }
+          }
+
+          const topGeo = new THREE.BufferGeometry();
+          topGeo.setAttribute('position', new THREE.Float32BufferAttribute(topVerts, 3));
+          topGeo.computeVertexNormals();
+
+          const botGeo = new THREE.BufferGeometry();
+          botGeo.setAttribute('position', new THREE.Float32BufferAttribute(botVerts, 3));
+          botGeo.computeVertexNormals();
+
+          return { topGeo, botGeo };
+        }
+
+        function getSliceCenter(geo, cutY) {
+          const pos = geo.attributes.position;
+          let sumX = 0, sumZ = 0, count = 0;
+          for (let i = 0; i < pos.count; i++) {
+            if (Math.abs(pos.getY(i) - cutY) < 2.5) {
+              sumX += pos.getX(i);
+              sumZ += pos.getZ(i);
+              count++;
+            }
+          }
+          if (count > 0) return new THREE.Vector3(sumX / count, cutY, sumZ / count);
+          geo.computeBoundingBox();
+          const c = new THREE.Vector3();
+          geo.boundingBox.getCenter(c);
+          return new THREE.Vector3(c.x, cutY, c.z);
+        }
+
+        function performSplit() {
+          if (!originalGeometry) return;
+          setStatus('⏳ Đang cắt mô hình và tạo chốt khớp...', 'loading');
+
+          setTimeout(() => {
+            try {
+              const jointType = document.getElementById('select-joint').value;
+              const pinDia = parseFloat(document.getElementById('slider-pin-dia').value);
+              const pinLen = parseFloat(document.getElementById('slider-pin-len').value);
+              const tol = parseFloat(document.getElementById('slider-tolerance').value);
+
+              let { topGeo, botGeo } = sliceGeometryByPlane(originalGeometry, currentCutY);
+
+              if (topGeo.attributes.position.count === 0 || botGeo.attributes.position.count === 0) {
+                setStatus('⚠️ Mặt phẳng cắt đang nằm ngoài mô hình. Hãy kéo thanh trượt vào giữa mô hình!', 'info');
+                return;
+              }
+
+              if (jointType !== 'none') {
+                const sliceCenter = getSliceCenter(originalGeometry, currentCutY);
+                const radialSegments = jointType === 'hex' ? 6 : 32;
+
+                const pinGeo = new THREE.CylinderGeometry(pinDia / 2, pinDia / 2 * 0.94, pinLen + 2, radialSegments);
+                pinGeo.translate(sliceCenter.x, currentCutY - (pinLen / 2) + 1, sliceCenter.z);
+                topGeo = mergeRawGeometries(topGeo, pinGeo);
+
+                const holeInnerR = (pinDia / 2) + tol;
+                const holeOuterR = holeInnerR + 1.6;
+                const shape = new THREE.Shape();
+                shape.absarc(0, 0, holeOuterR, 0, Math.PI * 2, false);
+                const holePath = new THREE.Path();
+                holePath.absarc(0, 0, holeInnerR, 0, Math.PI * 2, true);
+                shape.holes.push(holePath);
+
+                const collarGeo = new THREE.ExtrudeGeometry(shape, {
+                  depth: pinLen * 0.7,
+                  bevelEnabled: false,
+                  curveSegments: radialSegments
+                });
+                collarGeo.rotateX(-Math.PI / 2);
+                collarGeo.translate(sliceCenter.x, currentCutY, sliceCenter.z);
+                botGeo = mergeRawGeometries(botGeo, collarGeo);
+              }
+
+              clearSceneMeshes();
+              cutPlaneIndicator.visible = false;
+
+              topMesh = new THREE.Mesh(topGeo, matTop);
+              bottomMesh = new THREE.Mesh(botGeo, matBottom);
+              topMesh.position.y = 18;
+
+              scene.add(topMesh);
+              scene.add(bottomMesh);
+              toggleExportButtons(true);
+
+              setStatus(`✅ Đã tách xong! Chốt ${pinDia}mm, khe hở ${tol}mm. Bấm <b>Úp mặt cắt xuống bàn in</b> để xếp khay.`, 'success');
+            } catch (err) {
+              setStatus('❌ Lỗi khi cắt file: ' + err.message, 'error');
+            }
+          }, 30);
+        }
+
+        function arrangeOnBed() {
+          if (!topMesh || !bottomMesh) return;
+
+          bottomMesh.geometry.computeBoundingBox();
+          const botBox = bottomMesh.geometry.boundingBox;
+          const botWidth = botBox.max.x - botBox.min.x;
+          const botCenter = new THREE.Vector3();
+          botBox.getCenter(botCenter);
+          bottomMesh.position.set(-botWidth / 2 - 10 - botCenter.x, -botBox.min.y, -botCenter.z);
+
+          if (!isArranged) {
+            topMesh.geometry.rotateX(Math.PI);
+            isArranged = true;
+          }
+          topMesh.geometry.computeBoundingBox();
+          const topBox = topMesh.geometry.boundingBox;
+          const topWidth = topBox.max.x - topBox.min.x;
+          const topCenter = new THREE.Vector3();
+          topBox.getCenter(topCenter);
+          topMesh.position.set(topWidth / 2 + 10 - topCenter.x, -topBox.min.y, -topCenter.z);
+
+          setStatus('✅ Đã lật ngửa phần trên & xếp gọn 2 mảnh lên bàn in!', 'success');
+        }
+
+        const exporter = new THREE.STLExporter();
+        function downloadSTL(meshOrGroup, filename) {
+          const result = exporter.parse(meshOrGroup, { binary: true });
+          const blob = new Blob([result], { type: 'application/octet-stream' });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = filename;
+          link.click();
+        }
+
+        document.getElementById('btn-rot-x').addEventListener('click', () => {
+          if (!originalGeometry) return;
+          originalGeometry.rotateX(-Math.PI / 2);
+          normalizeAndShow(originalGeometry);
+          setStatus('🔄 Đã xoay dựng đứng mô hình (-90° trục X).', 'success');
+        });
+
+        document.getElementById('btn-rot-y').addEventListener('click', () => {
+          if (!originalGeometry) return;
+          originalGeometry.rotateY(Math.PI / 2);
+          normalizeAndShow(originalGeometry);
+          setStatus('🔄 Đã xoay mô hình 90° quanh trục đứng.', 'success');
+        });
+
+        document.getElementById('btn-fit-bed').addEventListener('click', () => {
+          if (!originalGeometry) return;
+          originalGeometry.computeBoundingBox();
+          const size = new THREE.Vector3();
+          originalGeometry.boundingBox.getSize(size);
+          const maxSide = Math.max(size.x, size.y, size.z);
+          if (maxSide > 0) {
+            const scale = 150 / maxSide;
+            originalGeometry.scale(scale, scale, scale);
+            normalizeAndShow(originalGeometry);
+            setStatus('📏 Đã thu phóng mô hình vừa chuẩn bàn in 150mm.', 'success');
+          }
+        });
+
+        document.getElementById('stl-input').addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          setStatus('⏳ Đang tải file STL...', 'loading');
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const loader = new THREE.STLLoader();
+            rawLoadedGeometry = loader.parse(ev.target.result);
+            normalizeAndShow(rawLoadedGeometry);
+            setStatus(`📂 Đã mở: <b>${file.name}</b>. Bấm <b>Dựng X (-90°)</b> nếu bị nằm ngang.`, 'success');
+          };
+          reader.readAsArrayBuffer(file);
+        });
+
+        document.getElementById('slider-cut').addEventListener('input', (e) => {
+          document.getElementById('val-cut').textContent = `${e.target.value} %`;
+          updateCutPlanePosition();
+        });
+        document.getElementById('slider-pin-dia').addEventListener('input', (e) => {
+          document.getElementById('val-pin-dia').textContent = `${parseFloat(e.target.value).toFixed(1)} mm`;
+        });
+        document.getElementById('slider-pin-len').addEventListener('input', (e) => {
+          document.getElementById('val-pin-len').textContent = `${parseFloat(e.target.value).toFixed(1)} mm`;
+        });
+        document.getElementById('slider-tolerance').addEventListener('input', (e) => {
+          document.getElementById('val-tolerance').textContent = `${parseFloat(e.target.value).toFixed(2)} mm`;
+        });
+
+        document.getElementById('btn-split').addEventListener('click', performSplit);
+        document.getElementById('btn-arrange').addEventListener('click', arrangeOnBed);
+        document.getElementById('btn-reset').addEventListener('click', () => {
+          if (rawLoadedGeometry) normalizeAndShow(rawLoadedGeometry);
+        });
+
+        document.getElementById('btn-export-all').addEventListener('click', () => {
+          if (!topMesh || !bottomMesh) return;
+          const group = new THREE.Group();
+          const m1 = topMesh.clone(); m1.updateMatrixWorld();
+          const m2 = bottomMesh.clone(); m2.updateMatrixWorld();
+          group.add(m1); group.add(m2);
+          downloadSTL(group, 'mo_hinh_tach_khop_2_manh.stl');
+        });
+
+        document.getElementById('btn-export-parts').addEventListener('click', () => {
+          if (!topMesh || !bottomMesh) return;
+          const m1 = topMesh.clone(); m1.position.set(0, 0, 0); m1.updateMatrixWorld();
+          const m2 = bottomMesh.clone(); m2.position.set(0, 0, 0); m2.updateMatrixWorld();
+          downloadSTL(m1, 'phan_1_tren_co_chot.stl');
+          setTimeout(() => downloadSTL(m2, 'phan_2_duoi_co_hoc.stl'), 400);
+        });
+
+        window.addEventListener('resize', () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        rawLoadedGeometry = createSampleGeometry();
+        normalizeAndShow(rawLoadedGeometry);
+        setStatus('✅ Đã sẵn sàng! Kéo thanh <b>Vị trí mặt cắt</b> hoặc bấm <b>Mở file .STL</b>.', 'success');
+
+        function animate() {
+          requestAnimationFrame(animate);
+          controls.update();
+          renderer.render(scene, camera);
+        }
+        animate();
+      } catch (err) {
+        setStatus('❌ Lỗi khởi tạo 3D: ' + err.message, 'error');
+      }
+    });
+  </script>
+</body>
+</html>
